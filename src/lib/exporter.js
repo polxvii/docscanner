@@ -3,7 +3,7 @@
 // (document-scoped + that page's own) at ratio positions scaled to page size.
 
 import { loadImage } from './imaging.js';
-import { contentRect } from './geometry.js';
+import { placeImageOnPage } from './geometry.js';
 import { applicableAnnotations } from './annotations.js';
 
 export { applicableAnnotations };
@@ -12,6 +12,29 @@ const PT_SIZES = {
   a4: [595.28, 841.89],
   letter: [612, 792],
 };
+
+export const MM_TO_PT = 72 / 25.4;
+
+/** Where the page image goes on the paper: 'auto' = fit the whole sheet. */
+export const DEFAULT_LAYOUT = { mode: 'auto', margin: 10, scale: 1, x: 0.5, y: 0.5 };
+
+/** Paper size in PDF points for a named size + orientation. */
+export function paperSize(pageSize, orientation) {
+  let [w, h] = PT_SIZES[pageSize] || PT_SIZES.a4;
+  if (orientation === 'landscape') [w, h] = [h, w];
+  return [w, h];
+}
+
+/**
+ * Image rect on a sheet measured in points; layout.margin is in millimetres.
+ * Shared by the export and the Export dialog's preview so they always agree.
+ */
+export function imageRectOnPaper(pageW, pageH, imgW, imgH, layout) {
+  const l = layout?.mode === 'custom'
+    ? { ...layout, margin: (layout.margin || 0) * MM_TO_PT }
+    : null;
+  return placeImageOnPage(pageW, pageH, imgW, imgH, l);
+}
 
 function safeName(name) {
   return (name || 'document').replace(/[^\w\-]+/g, '_').slice(0, 80) || 'document';
@@ -43,7 +66,7 @@ function drawAnnotation(ctx, ann, rect, sigImg) {
 }
 
 /** Render a page (image + annotations) onto a page-sized canvas. */
-async function composePageCanvas(doc, page, pageW, pageH, scale) {
+async function composePageCanvas(doc, page, pageW, pageH, scale, layout) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(pageW * scale));
   canvas.height = Math.max(1, Math.round(pageH * scale));
@@ -52,12 +75,14 @@ async function composePageCanvas(doc, page, pageW, pageH, scale) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const img = await loadImage(page.processedImage);
-  const rect = contentRect(
-    canvas.width,
-    canvas.height,
+  const r = imageRectOnPaper(
+    pageW,
+    pageH,
     img.naturalWidth,
-    img.naturalHeight
+    img.naturalHeight,
+    layout
   );
+  const rect = { x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale };
   ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
 
   for (const ann of applicableAnnotations(doc, page)) {
@@ -75,32 +100,40 @@ async function composePageCanvas(doc, page, pageW, pageH, scale) {
 
 /**
  * @param {object} doc
- * @param {{pageSize:'a4'|'letter'|'fit', orientation:'portrait'|'landscape'}} opts
+ * @param {{pageSize:'a4'|'letter'|'fit', orientation:'portrait'|'landscape',
+ *   layout?: {mode:'auto'|'custom', margin:number, scale:number, x:number, y:number}}} opts
+ *   layout places the image on the paper (ignored for 'fit' — the page IS the image).
  * @returns {Promise<{blob:Blob, filename:string}>}
  */
 export async function exportPdf(doc, opts) {
-  const { pageSize = 'a4', orientation = 'portrait' } = opts || {};
+  const { pageSize = 'a4', orientation = 'portrait', layout = null } = opts || {};
   const { jsPDF } = await import('jspdf'); // lazy: keeps jsPDF out of the main bundle
   let pdf = null;
 
   for (let i = 0; i < doc.pages.length; i++) {
     const page = doc.pages[i];
-    let pageW, pageH, scale;
+    let pageW, pageH, scale, pageLayout;
 
     if (pageSize === 'fit') {
       const img = await loadImage(page.processedImage);
       pageW = img.naturalWidth;
       pageH = img.naturalHeight;
       scale = 1;
+      pageLayout = null;
     } else {
-      let [w, h] = PT_SIZES[pageSize] || PT_SIZES.a4;
-      if (orientation === 'landscape') [w, h] = [h, w];
-      pageW = w;
-      pageH = h;
+      [pageW, pageH] = paperSize(pageSize, orientation);
       scale = 2; // supersample for crisp text/lines
+      pageLayout = layout;
     }
 
-    const canvas = await composePageCanvas(doc, page, pageW, pageH, scale);
+    const canvas = await composePageCanvas(
+      doc,
+      page,
+      pageW,
+      pageH,
+      scale,
+      pageLayout
+    );
     const imgData = canvas.toDataURL('image/jpeg', 0.95);
     const orient = pageW >= pageH ? 'landscape' : 'portrait';
     const format = [pageW, pageH];

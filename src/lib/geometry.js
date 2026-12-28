@@ -77,6 +77,34 @@ export function contentRect(cssW, cssH, videoW, videoH) {
 }
 
 /**
+ * Where a page image sits on a sheet of paper, in the sheet's own units.
+ * - layout.mode 'auto' (or no layout): fit the whole sheet, centred — the
+ *   classic export.
+ * - 'custom': fit inside the margins, shrink by `scale` (0..1), then place by
+ *   `x`/`y` (0..1 across the leftover space; 0.5 = centred). Never leaves the
+ *   sheet. `margin` must already be in sheet units.
+ * @returns {{x:number,y:number,w:number,h:number}}
+ */
+export function placeImageOnPage(pageW, pageH, imgW, imgH, layout) {
+  if (!layout || layout.mode !== 'custom') {
+    return contentRect(pageW, pageH, imgW, imgH);
+  }
+  const m = clamp(layout.margin || 0, 0, Math.min(pageW, pageH) / 2 - 1);
+  const areaW = pageW - 2 * m;
+  const areaH = pageH - 2 * m;
+  const fit = contentRect(areaW, areaH, imgW, imgH);
+  const s = clamp(layout.scale ?? 1, 0.05, 1);
+  const w = fit.w * s;
+  const h = fit.h * s;
+  return {
+    x: m + (areaW - w) * clamp(layout.x ?? 0.5, 0, 1),
+    y: m + (areaH - h) * clamp(layout.y ?? 0.5, 0, 1),
+    w,
+    h,
+  };
+}
+
+/**
  * Map a normalised (0..1) point into the display-space content rect.
  * @param {{x:number,y:number}} pt
  * @param {{x:number,y:number,w:number,h:number}} rect

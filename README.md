@@ -44,7 +44,9 @@ npm run preview   # serve the production build locally
 - **Signatures** — draw or photograph, crop, remove background, reuse from a tray.
 - **OCR** — Tesseract, Thai + English, per page.
 - **Export** — no-watermark PDF (A4 / Letter / fit, portrait / landscape),
-  JPG / PNG; Web Share on mobile, download on desktop.
+  JPG / PNG; Web Share on mobile, download on desktop. **PDF layout:** _Auto_
+  fills the paper, or _Custom_ sets margin / size / position with a live
+  to-scale paper preview (drag the page, or a 3×3 align grid).
 - **Backup / Restore** — export all data to JSON and restore (merge or replace).
 - **PWA** — installable (Add to Home Screen). _No service worker yet, so it still
   needs a network connection to load._

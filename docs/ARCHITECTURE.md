@@ -6,7 +6,7 @@
 > [`architecture.html`](./architecture.html) (open it in any browser — it is
 > fully offline, no internet needed).
 >
-> _Last updated: 2026-10-15._
+> _Last updated: 2026-12-28._
 
 ---
 
@@ -33,7 +33,7 @@ user's browser; scanned documents live in the browser's own IndexedDB storage.
 | **Annotate** | Text, signatures, and overlaid images — drag / resize / rotate / opacity, per-page or whole-document scope |
 | **Signatures** | Draw or photograph a signature, crop it, remove its background, reuse from a saved tray |
 | **OCR** | Extract text per page (Tesseract, Thai + English) |
-| **Export** | No-watermark PDF (A4 / Letter / fit, portrait / landscape), JPG, PNG; share sheet on mobile, download on desktop |
+| **Export** | No-watermark PDF (A4 / Letter / fit, portrait / landscape) with an Auto or Custom page layout (margin / size / position, live preview), JPG, PNG; share sheet on mobile, download on desktop |
 | **Data portability** | Backup to a JSON file and restore (merge or replace) |
 
 ---
@@ -250,6 +250,19 @@ tied to any account and does not sync.
   ratio so the editor and the export agree.
 - **PDF:** `jsPDF` (lazy-imported). A4 / Letter / fit size, portrait / landscape,
   2× supersample for crisp text, JPEG 0.95. **No watermark.**
+- **Page layout (A4 / Letter only):** where the page image sits on the paper.
+  `layout = { mode, margin (mm), scale (0–1), x, y (0–1) }`.
+  - `auto` — fit the whole sheet, centred (the original behaviour, unchanged).
+  - `custom` — fit inside the margins, shrink by `scale`, then place by `x`/`y`
+    across the leftover space (0.5 = centred); it can never leave the sheet.
+  - One pure function, `placeImageOnPage` in `geometry.js` (wrapped by
+    `imageRectOnPaper` in `exporter.js`, which converts mm → pt), drives **both**
+    the Export dialog's to-scale paper preview and the PDF, so they always match.
+    Annotations follow automatically because they are drawn relative to the
+    image rect.
+  - The dialog offers margin / size sliders, a 3×3 align grid, and drag-to-move
+    on the preview; one layout applies to every page. The last layout is
+    remembered while the app stays open (not persisted — no schema change).
 - **Images:** per-page or all-pages PNG / JPG.
 - **Delivery:** Web Share API with a file (mobile share sheet), falling back to a
   download link (desktop).
