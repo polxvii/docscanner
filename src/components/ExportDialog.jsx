@@ -3,8 +3,10 @@ import Modal from './Modal.jsx';
 import { loadImage } from '../lib/imaging.js';
 import { clamp } from '../lib/geometry.js';
 import {
+  CUSTOM_MM,
   DEFAULT_LAYOUT,
   MM_TO_PT,
+  PAPER_SIZES,
   composePagePreview,
   exportPdf,
   exportAllPageImages,
@@ -15,8 +17,17 @@ import {
 } from '../lib/exporter.js';
 import './ExportDialog.css';
 
-// Remembered while the app is open, so the next export starts from the last layout.
+// Remembered while the app is open, so the next export starts where you left off.
 let lastLayout = DEFAULT_LAYOUT;
+let lastPaper = { pageSize: 'a4', orientation: 'portrait', customW: '210', customH: '297' };
+
+const fmtMm = (v) => String(Math.round(v * 10) / 10);
+const clampMm = (s, fallback) => {
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0
+    ? Math.min(CUSTOM_MM.max, Math.max(CUSTOM_MM.min, n))
+    : fallback;
+};
 
 const PREVIEW_MAX_W = 380; // px
 const PREVIEW_MAX_H = 260; // px
@@ -26,8 +37,11 @@ const STOP_NAMES_X = ['left', 'center', 'right'];
 
 export default function ExportDialog({ doc, page, onClose }) {
   const [kind, setKind] = useState('pdf'); // 'pdf' | 'image'
-  const [pageSize, setPageSize] = useState('a4');
-  const [orientation, setOrientation] = useState('portrait');
+  const [pageSize, setPageSize] = useState(lastPaper.pageSize);
+  const [orientation, setOrientation] = useState(lastPaper.orientation);
+  // Custom size inputs stay as typed text; the clamped numbers are what's used.
+  const [customW, setCustomW] = useState(lastPaper.customW);
+  const [customH, setCustomH] = useState(lastPaper.customH);
   const [imgFormat, setImgFormat] = useState('png');
   const [layout, setLayoutState] = useState(lastLayout);
   const [previewIdx, setPreviewIdx] = useState(() =>
@@ -44,6 +58,12 @@ export default function ExportDialog({ doc, page, onClose }) {
   useEffect(() => {
     lastLayout = layout;
   }, [layout]);
+  useEffect(() => {
+    lastPaper = { pageSize, orientation, customW, customH };
+  }, [pageSize, orientation, customW, customH]);
+
+  const customMm = { w: clampMm(customW, 210), h: clampMm(customH, 297) };
+  const isCustomSize = pageSize === 'custom';
 
   const showLayout = kind === 'pdf' && pageSize !== 'fit';
   const custom = layout.mode === 'custom';
@@ -79,7 +99,7 @@ export default function ExportDialog({ doc, page, onClose }) {
   }, [showLayout]);
 
   // Paper preview geometry: same placement function as the export, scaled to px.
-  const [pw, ph] = paperSize(pageSize, orientation);
+  const [pw, ph] = paperSize(pageSize, orientation, customMm);
   const k = Math.min(Math.min(PREVIEW_MAX_W, boxW) / pw, PREVIEW_MAX_H / ph);
   const marginPt = clamp((layout.margin || 0) * MM_TO_PT, 0, Math.min(pw, ph) / 2 - 1);
   const rect = preview ? imageRectOnPaper(pw, ph, preview.w, preview.h, layout) : null;
@@ -115,7 +135,12 @@ export default function ExportDialog({ doc, page, onClose }) {
     setStatus(null);
     try {
       if (kind === 'pdf') {
-        const result = await exportPdf(doc, { pageSize, orientation, layout });
+        const result = await exportPdf(doc, {
+          pageSize,
+          orientation,
+          customSize: customMm,
+          layout,
+        });
         const outcome = await shareOrDownload(result.blob, result.filename);
         setStatus(
           outcome === 'shared'
@@ -166,18 +191,55 @@ export default function ExportDialog({ doc, page, onClose }) {
             <select
               value={pageSize}
               onChange={(e) => setPageSize(e.target.value)}
+              aria-label="Page size"
+              className="export-size-select"
             >
-              <option value="a4">A4</option>
-              <option value="letter">Letter</option>
-              <option value="fit">Fit to image</option>
+              <optgroup label="Standard sizes">
+                {PAPER_SIZES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label} — {fmtMm(s.w)} × {fmtMm(s.h)} mm
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Other">
+                <option value="fit">Fit to image (original size)</option>
+                <option value="custom">Custom size…</option>
+              </optgroup>
             </select>
           </div>
+          {isCustomSize && (
+            <div className="row export-custom-size">
+              <label>Size (mm)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={CUSTOM_MM.min}
+                max={CUSTOM_MM.max}
+                value={customW}
+                onChange={(e) => setCustomW(e.target.value)}
+                onBlur={() => setCustomW(fmtMm(customMm.w))}
+                aria-label="Custom width (mm)"
+              />
+              <span className="export-times">×</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={CUSTOM_MM.min}
+                max={CUSTOM_MM.max}
+                value={customH}
+                onChange={(e) => setCustomH(e.target.value)}
+                onBlur={() => setCustomH(fmtMm(customMm.h))}
+                aria-label="Custom height (mm)"
+              />
+            </div>
+          )}
           <div className="row">
             <label>Orientation</label>
             <select
               value={orientation}
               onChange={(e) => setOrientation(e.target.value)}
-              disabled={pageSize === 'fit'}
+              disabled={pageSize === 'fit' || isCustomSize}
+              aria-label="Orientation"
             >
               <option value="portrait">Portrait</option>
               <option value="landscape">Landscape</option>

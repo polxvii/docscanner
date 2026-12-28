@@ -1,3 +1,23 @@
+/* Page size: long "A4 — 210 × 297 mm" labels must not push past the modal. */
+.export-size-select {
+  flex: 1;
+  min-width: 0;
+}
+.export-custom-size input[type='number'] {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid #2a323b;
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 0;
+  flex: 1;
+  min-width: 0;
+}
+.export-times {
+  color: var(--text-dim);
+}
+
 /* PDF layout section of the Export dialog. */
 .export-layout .row input[type='range'] {
   flex: 1;

@@ -33,7 +33,7 @@ user's browser; scanned documents live in the browser's own IndexedDB storage.
 | **Annotate** | Text, signatures, and overlaid images — drag / resize / rotate / opacity, per-page or whole-document scope |
 | **Signatures** | Draw or photograph a signature, crop it, remove its background, reuse from a saved tray |
 | **OCR** | Extract text per page (Tesseract, Thai + English) |
-| **Export** | No-watermark PDF (A4 / Letter / fit, portrait / landscape) with an Auto or Custom page layout (margin / size / position, live preview), JPG, PNG; share sheet on mobile, download on desktop |
+| **Export** | No-watermark PDF — A3 / A4 / A5 / B5 / Letter / Legal, custom W × H (mm), or fit to image — with an Auto or Custom page layout (margin / size / position, live preview), JPG, PNG; share sheet on mobile, download on desktop |
 | **Data portability** | Backup to a JSON file and restore (merge or replace) |
 
 ---
@@ -45,7 +45,7 @@ user's browser; scanned documents live in the browser's own IndexedDB storage.
 | `react` / `react-dom` | ^18.3 | bundled | UI |
 | `vite` + `@vitejs/plugin-react` | ^6.0 / ^4.3 | dev/build | dev server + bundler |
 | `idb` | ^8.0 | bundled | thin IndexedDB wrapper |
-| `jspdf` | ^2.5 | **lazy** chunk | PDF export |
+| `jspdf` | ^4.2 | **lazy** chunk | PDF export (v4 since 2026-12-28 — clears the `dompurify` advisories; only `addPage` / `addImage` / `output` are used) |
 | `pdfjs-dist` | ^6.2 | **lazy** (dynamic import) | render imported PDF pages → images |
 | `tesseract.js` | ^5.1 | **lazy** (dynamic import) | OCR (`tha+eng`) |
 
@@ -248,9 +248,14 @@ tied to any account and does not sync.
   content rect, then every applicable annotation drawn at its ratio position
   (with rotation + opacity). Text font size is driven by the annotation's height
   ratio so the editor and the export agree.
-- **PDF:** `jsPDF` (lazy-imported). A4 / Letter / fit size, portrait / landscape,
-  2× supersample for crisp text, JPEG 0.95. **No watermark.**
-- **Page layout (A4 / Letter only):** where the page image sits on the paper.
+- **PDF:** `jsPDF` (lazy-imported), JPEG 0.95, **no watermark.** Page sizes come
+  from `PAPER_SIZES` in `exporter.js` (A3, A4, A5, B5, Letter, Legal — stored in
+  mm, portrait / landscape), `'custom'` (W × H in mm, clamped to 50–1000, used as
+  given so orientation doesn't apply), or `'fit'` (the page is the image's own
+  size). `paperSize()` turns any of these into points for both the preview and
+  the PDF. Pages are 2× supersampled for crisp text, capped so a huge sheet's
+  canvas stays under iOS Safari's ~16.7 MP limit.
+- **Page layout (every size except "fit"):** where the page image sits on the paper.
   `layout = { mode, margin (mm), scale (0–1), x, y (0–1) }`.
   - `auto` — fit the whole sheet, centred (the original behaviour, unchanged).
   - `custom` — fit inside the margins, shrink by `scale`, then place by `x`/`y`

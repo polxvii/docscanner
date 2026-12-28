@@ -8,19 +8,39 @@ import { applicableAnnotations } from './annotations.js';
 
 export { applicableAnnotations };
 
-const PT_SIZES = {
-  a4: [595.28, 841.89],
-  letter: [612, 792],
-};
-
 export const MM_TO_PT = 72 / 25.4;
+
+/** Standard paper sizes (portrait, millimetres). */
+export const PAPER_SIZES = [
+  { id: 'a3', label: 'A3', w: 297, h: 420 },
+  { id: 'a4', label: 'A4', w: 210, h: 297 },
+  { id: 'a5', label: 'A5', w: 148, h: 210 },
+  { id: 'b5', label: 'B5', w: 176, h: 250 },
+  { id: 'letter', label: 'Letter', w: 215.9, h: 279.4 },
+  { id: 'legal', label: 'Legal', w: 215.9, h: 355.6 },
+];
+
+/** Allowed range for a custom page edge, in millimetres. */
+export const CUSTOM_MM = { min: 50, max: 1000 };
+
+// iOS Safari refuses canvases above ~16.7 MP; stay under it for huge sheets.
+const MAX_CANVAS_PX = 16e6;
 
 /** Where the page image goes on the paper: 'auto' = fit the whole sheet. */
 export const DEFAULT_LAYOUT = { mode: 'auto', margin: 10, scale: 1, x: 0.5, y: 0.5 };
 
-/** Paper size in PDF points for a named size + orientation. */
-export function paperSize(pageSize, orientation) {
-  let [w, h] = PT_SIZES[pageSize] || PT_SIZES.a4;
+/**
+ * Paper size in PDF points. `pageSize` is a PAPER_SIZES id or 'custom'; a custom
+ * size is { w, h } in mm, used as given (orientation doesn't apply to it).
+ */
+export function paperSize(pageSize, orientation, customMm) {
+  if (pageSize === 'custom' && customMm) {
+    const edge = (v) => Math.min(CUSTOM_MM.max, Math.max(CUSTOM_MM.min, Number(v) || 0));
+    return [edge(customMm.w) * MM_TO_PT, edge(customMm.h) * MM_TO_PT];
+  }
+  const p = PAPER_SIZES.find((s) => s.id === pageSize) || PAPER_SIZES[1];
+  let w = p.w * MM_TO_PT;
+  let h = p.h * MM_TO_PT;
   if (orientation === 'landscape') [w, h] = [h, w];
   return [w, h];
 }
@@ -100,13 +120,20 @@ async function composePageCanvas(doc, page, pageW, pageH, scale, layout) {
 
 /**
  * @param {object} doc
- * @param {{pageSize:'a4'|'letter'|'fit', orientation:'portrait'|'landscape',
+ * @param {{pageSize:string, orientation:'portrait'|'landscape',
+ *   customSize?: {w:number, h:number},
  *   layout?: {mode:'auto'|'custom', margin:number, scale:number, x:number, y:number}}} opts
+ *   pageSize: a PAPER_SIZES id, 'custom' (customSize in mm) or 'fit' (page = image).
  *   layout places the image on the paper (ignored for 'fit' — the page IS the image).
  * @returns {Promise<{blob:Blob, filename:string}>}
  */
 export async function exportPdf(doc, opts) {
-  const { pageSize = 'a4', orientation = 'portrait', layout = null } = opts || {};
+  const {
+    pageSize = 'a4',
+    orientation = 'portrait',
+    customSize = null,
+    layout = null,
+  } = opts || {};
   const { jsPDF } = await import('jspdf'); // lazy: keeps jsPDF out of the main bundle
   let pdf = null;
 
@@ -121,8 +148,10 @@ export async function exportPdf(doc, opts) {
       scale = 1;
       pageLayout = null;
     } else {
-      [pageW, pageH] = paperSize(pageSize, orientation);
-      scale = 2; // supersample for crisp text/lines
+      [pageW, pageH] = paperSize(pageSize, orientation, customSize);
+      // Supersample for crisp text/lines, but keep big sheets under the
+      // mobile canvas limit.
+      scale = Math.min(2, Math.sqrt(MAX_CANVAS_PX / (pageW * pageH)));
       pageLayout = layout;
     }
 
