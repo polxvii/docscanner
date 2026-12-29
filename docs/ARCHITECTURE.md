@@ -6,7 +6,7 @@
 > [`architecture.html`](./architecture.html) (open it in any browser — it is
 > fully offline, no internet needed).
 >
-> _Last updated: 2026-12-28._
+> _Last updated: 2026-12-29._
 
 ---
 
@@ -33,7 +33,7 @@ user's browser; scanned documents live in the browser's own IndexedDB storage.
 | **Annotate** | Text, signatures, and overlaid images — drag / resize / rotate / opacity, per-page or whole-document scope |
 | **Signatures** | Draw or photograph a signature, crop it, remove its background, reuse from a saved tray |
 | **OCR** | Extract text per page (Tesseract, Thai + English) |
-| **Export** | No-watermark PDF — A3 / A4 / A5 / B5 / Letter / Legal, custom W × H (mm), or fit to image — with an Auto or Custom page layout (margin / size / position, live preview), JPG, PNG; share sheet on mobile, download on desktop |
+| **Export** | No-watermark PDF — A3 / A4 / A5 / B5 / Letter / Legal, custom W × H (mm), or fit to image — with an Auto or Custom page layout (margin / size / position, live preview; one for all pages or set per page), JPG, PNG; share sheet on mobile, download on desktop |
 | **Data portability** | Backup to a JSON file and restore (merge or replace) |
 
 ---
@@ -266,8 +266,16 @@ tied to any account and does not sync.
     Annotations follow automatically because they are drawn relative to the
     image rect.
   - The dialog offers margin / size sliders, a 3×3 align grid, and drag-to-move
-    on the preview; one layout applies to every page. The last layout is
-    remembered while the app stays open (not persisted — no schema change).
+    on the preview.
+  - **Apply to** (documents with 2+ pages): _All pages_ edits one shared
+    `layout`; _Each page_ edits only the page shown in the preview (‹ › to
+    switch), stored as `pageLayouts = { [pageId]: layout }`. Pages you haven't
+    touched keep the shared layout, and each page can be Auto or Custom on its own.
+    An "own layout" tag marks adjusted pages; "Use this layout on all pages"
+    makes the shown page's layout the shared one and drops the overrides.
+    `exportPdf(doc, { layout, pageLayouts })` uses `pageLayouts[page.id] ?? layout`.
+  - The shared layout, and each document's Each-page state, are remembered while
+    the app stays open (not persisted — no schema change).
 - **Images:** per-page or all-pages PNG / JPG.
 - **Delivery:** Web Share API with a file (mobile share sheet), falling back to a
   download link (desktop).

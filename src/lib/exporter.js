@@ -122,9 +122,11 @@ async function composePageCanvas(doc, page, pageW, pageH, scale, layout) {
  * @param {object} doc
  * @param {{pageSize:string, orientation:'portrait'|'landscape',
  *   customSize?: {w:number, h:number},
- *   layout?: {mode:'auto'|'custom', margin:number, scale:number, x:number, y:number}}} opts
+ *   layout?: {mode:'auto'|'custom', margin:number, scale:number, x:number, y:number},
+ *   pageLayouts?: Object<string, object>}} opts
  *   pageSize: a PAPER_SIZES id, 'custom' (customSize in mm) or 'fit' (page = image).
- *   layout places the image on the paper (ignored for 'fit' — the page IS the image).
+ *   layout places the image on the paper (ignored for 'fit' — the page IS the image);
+ *   pageLayouts (page id → layout) overrides it for individual pages.
  * @returns {Promise<{blob:Blob, filename:string}>}
  */
 export async function exportPdf(doc, opts) {
@@ -133,6 +135,7 @@ export async function exportPdf(doc, opts) {
     orientation = 'portrait',
     customSize = null,
     layout = null,
+    pageLayouts = null,
   } = opts || {};
   const { jsPDF } = await import('jspdf'); // lazy: keeps jsPDF out of the main bundle
   let pdf = null;
@@ -152,7 +155,7 @@ export async function exportPdf(doc, opts) {
       // Supersample for crisp text/lines, but keep big sheets under the
       // mobile canvas limit.
       scale = Math.min(2, Math.sqrt(MAX_CANVAS_PX / (pageW * pageH)));
-      pageLayout = layout;
+      pageLayout = pageLayouts?.[page.id] ?? layout;
     }
 
     const canvas = await composePageCanvas(

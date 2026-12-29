@@ -20,6 +20,8 @@ import './ExportDialog.css';
 // Remembered while the app is open, so the next export starts where you left off.
 let lastLayout = DEFAULT_LAYOUT;
 let lastPaper = { pageSize: 'a4', orientation: 'portrait', customW: '210', customH: '297' };
+// Per-document "each page separately" state: doc id → { perPage, pageLayouts }.
+const lastPerDoc = new Map();
 
 const fmtMm = (v) => String(Math.round(v * 10) / 10);
 const clampMm = (s, fallback) => {
@@ -43,7 +45,13 @@ export default function ExportDialog({ doc, page, onClose }) {
   const [customW, setCustomW] = useState(lastPaper.customW);
   const [customH, setCustomH] = useState(lastPaper.customH);
   const [imgFormat, setImgFormat] = useState('png');
-  const [layout, setLayoutState] = useState(lastLayout);
+  // `layout` is shared by every page; with "Each page" on, `pageLayouts`
+  // (page id → layout) overrides it for the pages you've adjusted.
+  const [layout, setSharedLayout] = useState(lastLayout);
+  const [perPageOn, setPerPageOn] = useState(() => !!lastPerDoc.get(doc.id)?.perPage);
+  const [pageLayouts, setPageLayouts] = useState(
+    () => lastPerDoc.get(doc.id)?.pageLayouts || {}
+  );
   const [previewIdx, setPreviewIdx] = useState(() =>
     Math.max(0, doc.pages.findIndex((p) => p.id === page?.id))
   );
@@ -54,10 +62,31 @@ export default function ExportDialog({ doc, page, onClose }) {
   const previewRef = useRef(null);
   const [boxW, setBoxW] = useState(PREVIEW_MAX_W);
 
-  const setLayout = (patch) => setLayoutState((l) => ({ ...l, ...patch }));
+  const multiPage = doc.pages.length > 1;
+  const perPage = perPageOn && multiPage;
+  const pvPage = doc.pages[Math.min(previewIdx, doc.pages.length - 1)];
+  // The layout being shown and edited: this page's own, or the shared one.
+  const pvLayout = (perPage && pvPage && pageLayouts[pvPage.id]) || layout;
+
+  const setLayout = (patch) => {
+    if (perPage && pvPage) {
+      const id = pvPage.id;
+      setPageLayouts((m) => ({ ...m, [id]: { ...(m[id] || layout), ...patch } }));
+    } else {
+      setSharedLayout((l) => ({ ...l, ...patch }));
+    }
+  };
+  // "Use on all pages": this page's layout becomes the shared one, overrides go.
+  const applyToAll = () => {
+    setSharedLayout(pvLayout);
+    setPageLayouts({});
+  };
   useEffect(() => {
     lastLayout = layout;
   }, [layout]);
+  useEffect(() => {
+    lastPerDoc.set(doc.id, { perPage: perPageOn, pageLayouts });
+  }, [doc.id, perPageOn, pageLayouts]);
   useEffect(() => {
     lastPaper = { pageSize, orientation, customW, customH };
   }, [pageSize, orientation, customW, customH]);
@@ -66,8 +95,9 @@ export default function ExportDialog({ doc, page, onClose }) {
   const isCustomSize = pageSize === 'custom';
 
   const showLayout = kind === 'pdf' && pageSize !== 'fit';
-  const custom = layout.mode === 'custom';
-  const pvPage = doc.pages[Math.min(previewIdx, doc.pages.length - 1)];
+  const custom = pvLayout.mode === 'custom';
+  const pageHasOwn = perPage && !!pvPage && !!pageLayouts[pvPage.id];
+  const anyOwn = perPage && doc.pages.some((p) => pageLayouts[p.id]);
 
   // Preview image of the page WITH its annotations (what the PDF will contain).
   useEffect(() => {
@@ -101,8 +131,8 @@ export default function ExportDialog({ doc, page, onClose }) {
   // Paper preview geometry: same placement function as the export, scaled to px.
   const [pw, ph] = paperSize(pageSize, orientation, customMm);
   const k = Math.min(Math.min(PREVIEW_MAX_W, boxW) / pw, PREVIEW_MAX_H / ph);
-  const marginPt = clamp((layout.margin || 0) * MM_TO_PT, 0, Math.min(pw, ph) / 2 - 1);
-  const rect = preview ? imageRectOnPaper(pw, ph, preview.w, preview.h, layout) : null;
+  const marginPt = clamp((pvLayout.margin || 0) * MM_TO_PT, 0, Math.min(pw, ph) / 2 - 1);
+  const rect = preview ? imageRectOnPaper(pw, ph, preview.w, preview.h, pvLayout) : null;
 
   const onImgPointerDown = (e) => {
     if (!custom || !rect) return;
@@ -111,8 +141,8 @@ export default function ExportDialog({ doc, page, onClose }) {
     dragRef.current = {
       sx: e.clientX,
       sy: e.clientY,
-      x0: layout.x,
-      y0: layout.y,
+      x0: pvLayout.x,
+      y0: pvLayout.y,
       // Leftover space (px) the image can travel across on each axis.
       freeX: (pw - 2 * marginPt - rect.w) * k,
       freeY: (ph - 2 * marginPt - rect.h) * k,
@@ -140,6 +170,7 @@ export default function ExportDialog({ doc, page, onClose }) {
           orientation,
           customSize: customMm,
           layout,
+          pageLayouts: perPage ? pageLayouts : null,
         });
         const outcome = await shareOrDownload(result.blob, result.filename);
         setStatus(
@@ -248,6 +279,25 @@ export default function ExportDialog({ doc, page, onClose }) {
 
           {showLayout && (
             <div className="export-layout">
+              {multiPage && (
+                <div className="row">
+                  <label>Apply to</label>
+                  <div className="chip-row">
+                    <button
+                      className={`chip ${!perPage ? 'active' : ''}`}
+                      onClick={() => setPerPageOn(false)}
+                    >
+                      All pages
+                    </button>
+                    <button
+                      className={`chip ${perPage ? 'active' : ''}`}
+                      onClick={() => setPerPageOn(true)}
+                    >
+                      Each page
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="row">
                 <label>Layout</label>
                 <div className="chip-row">
@@ -297,7 +347,7 @@ export default function ExportDialog({ doc, page, onClose }) {
                     />
                   )}
                 </div>
-                {doc.pages.length > 1 && (
+                {multiPage && (
                   <div className="export-pager">
                     <button
                       className="btn small"
@@ -307,8 +357,9 @@ export default function ExportDialog({ doc, page, onClose }) {
                     >
                       ‹
                     </button>
-                    <span>
+                    <span className="export-pager-label">
                       Page {previewIdx + 1} / {doc.pages.length}
+                      {pageHasOwn && <span className="export-own-tag">own layout</span>}
                     </span>
                     <button
                       className="btn small"
@@ -323,10 +374,23 @@ export default function ExportDialog({ doc, page, onClose }) {
                   </div>
                 )}
                 <p className="export-hint">
-                  {custom
-                    ? 'Drag the page to move it. Applies to every page.'
-                    : 'Each page is scaled to fill the paper.'}
+                  {perPage
+                    ? custom
+                      ? 'Drag the page to move it. Only this page changes — use ‹ › for the others.'
+                      : 'This page is scaled to fill the paper. Use ‹ › to set the others.'
+                    : custom
+                      ? 'Drag the page to move it. Applies to every page.'
+                      : 'Each page is scaled to fill the paper.'}
                 </p>
+                {perPage && (
+                  <button
+                    className="btn small"
+                    onClick={applyToAll}
+                    disabled={!anyOwn}
+                  >
+                    Use this layout on all pages
+                  </button>
+                )}
               </div>
 
               {custom && (
@@ -338,11 +402,11 @@ export default function ExportDialog({ doc, page, onClose }) {
                       min="0"
                       max="40"
                       step="1"
-                      value={layout.margin}
+                      value={pvLayout.margin}
                       onChange={(e) => setLayout({ margin: Number(e.target.value) })}
                       aria-label="Margin"
                     />
-                    <span className="export-val">{layout.margin} mm</span>
+                    <span className="export-val">{pvLayout.margin} mm</span>
                   </div>
                   <div className="row">
                     <label>Size</label>
@@ -351,14 +415,14 @@ export default function ExportDialog({ doc, page, onClose }) {
                       min="20"
                       max="100"
                       step="1"
-                      value={Math.round(layout.scale * 100)}
+                      value={Math.round(pvLayout.scale * 100)}
                       onChange={(e) =>
                         setLayout({ scale: Number(e.target.value) / 100 })
                       }
                       aria-label="Size"
                     />
                     <span className="export-val">
-                      {Math.round(layout.scale * 100)}%
+                      {Math.round(pvLayout.scale * 100)}%
                     </span>
                   </div>
                   <div className="row">
@@ -367,8 +431,8 @@ export default function ExportDialog({ doc, page, onClose }) {
                       {STOPS.map((y, yi) =>
                         STOPS.map((x, xi) => {
                           const on =
-                            Math.abs(layout.x - x) < 0.01 &&
-                            Math.abs(layout.y - y) < 0.01;
+                            Math.abs(pvLayout.x - x) < 0.01 &&
+                            Math.abs(pvLayout.y - y) < 0.01;
                           return (
                             <button
                               key={`${xi}-${yi}`}

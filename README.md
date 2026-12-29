@@ -47,7 +47,8 @@ npm run preview   # serve the production build locally
   or landscape), a **custom W × H in mm** (50–1000), or fit to the image's own
   size; JPG / PNG; Web Share on mobile, download on desktop. **PDF layout:** _Auto_
   fills the paper, or _Custom_ sets margin / size / position with a live
-  to-scale paper preview (drag the page, or a 3×3 align grid).
+  to-scale paper preview (drag the page, or a 3×3 align grid). Apply one layout
+  to _All pages_, or switch to _Each page_ to place every page on its own.
 - **Backup / Restore** — export all data to JSON and restore (merge or replace).
 - **PWA** — installable (Add to Home Screen). _No service worker yet, so it still
   needs a network connection to load._
